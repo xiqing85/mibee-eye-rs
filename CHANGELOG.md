@@ -6,6 +6,13 @@ Notable changes to MiBee Eye (Rust implementation) are documented here.
 
 ### Fixed
 
+- **Remote storage backends are complete**: S3 (`ListObjectsV2` /
+  `DeleteObject`) and WebDAV (`PROPFIND` / `DELETE`) now implement
+  `list`, `delete` and `cleanup_expired` instead of returning config
+  errors. Retention comes from `S3_RETENTION_DAYS` /
+  `WEBDAV_RETENTION_DAYS` (default 7); objects without this backend's
+  `{millis}_{seq}.m4v` timestamp prefix are never deleted. WebDAV
+  multistatus parsing uses `quick-xml` 0.41.
 - **Camera capture retries back off and stop flooding the journal**: a
   stuck sensor (OV5647 I²C `-EIO`) used to retry every second forever,
   burning a full core. The capture pump now uses exponential backoff

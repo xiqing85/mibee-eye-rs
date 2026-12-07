@@ -66,6 +66,7 @@ core_affinity = { version = "0.8", optional = true }
 openh264 = { version = "0.9.8", optional = true }
 # Remote storage backends — optional, pure-Rust TLS (rustls) so the musl
 # static cross-build stays C-toolchain-free (no openssl-sys).
+quick-xml = { version = "0.41", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 rust-s3 = { version = "0.39", default-features = false, features = ["tokio-rustls-tls", "fail-on-err"], optional = true }
 # Test-only helpers for the storage backends (mock HTTP + env isolation).
@@ -96,7 +97,7 @@ v4l2-encoder = ["shiguredo_v4l2"]
 # In-process software H.264 encoder (openh264, BSD-2-Clause). Default-on so
 # boards without a V4L2 M2M encoder node work out of the box (auto fallback).
 software-encoder = ["dep:openh264"]
-storage-webdav = ["dep:reqwest", "dep:wiremock", "dep:temp-env"]
+storage-webdav = ["dep:reqwest", "dep:wiremock", "dep:temp-env", "dep:quick-xml"]
 storage-s3 = ["dep:rust-s3", "dep:wiremock", "dep:temp-env"]
 storage-smb = []
 
