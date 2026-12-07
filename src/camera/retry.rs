@@ -127,8 +127,10 @@ mod tests {
 
     #[test]
     fn counter_saturates_instead_of_wrapping() {
-        let mut b = RetryBackoff::default();
-        b.consecutive = u32::MAX - 1;
+        let mut b = RetryBackoff {
+            consecutive: u32::MAX - 1,
+            ..RetryBackoff::default()
+        };
         assert_eq!(b.on_error().consecutive, u32::MAX);
         assert_eq!(b.on_error().consecutive, u32::MAX);
     }
