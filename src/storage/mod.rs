@@ -9,14 +9,18 @@ pub mod webdav;
 
 use async_trait::async_trait;
 use std::fmt;
-use std::time::{Duration, SystemTime};
+#[cfg(any(feature = "storage-s3", feature = "storage-webdav"))]
+use std::time::Duration;
+use std::time::SystemTime;
 
 /// Default retention for remote backends when the environment does not set
 /// `*_RETENTION_DAYS` (mirrors the local recording default).
+#[cfg(any(feature = "storage-s3", feature = "storage-webdav"))]
 const DEFAULT_RETENTION_DAYS: u64 = 7;
 
 /// Read `<prefix>_RETENTION_DAYS` (positive integer, default 7) into a
 /// duration. Invalid or zero values fall back to the default.
+#[cfg(any(feature = "storage-s3", feature = "storage-webdav"))]
 pub(crate) fn retention_from_env(var: &str) -> Duration {
     let days = std::env::var(var)
         .ok()
@@ -29,6 +33,7 @@ pub(crate) fn retention_from_env(var: &str) -> Duration {
 /// Parse the millisecond timestamp prefix of our segment keys
 /// (`{millis}_{sequence}.m4v`). Returns `None` for foreign objects so
 /// retention never deletes a file it did not create.
+#[cfg(any(feature = "storage-s3", feature = "storage-webdav"))]
 pub(crate) fn timestamp_from_key(key: &str) -> Option<SystemTime> {
     let name = key.rsplit('/').next()?;
     let millis: u64 = name.split('_').next()?.parse().ok()?;
