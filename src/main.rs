@@ -1504,9 +1504,15 @@ async fn start_camera_pipeline(
     tokio::spawn(async move {
         println!("camera: streaming to RTSP AuHub");
         let mut frame_count = 0u64;
+        let mut error_backoff = mibee_eye_raspi_rs::camera::retry::RetryBackoff::default();
         loop {
             match camera.next_frame().await {
                 Ok(frame) => {
+                    if error_backoff.consecutive() > 0 {
+                        error_backoff.on_success();
+                        ::metrics::gauge!("mibee_camera_consecutive_failures").set(0.0);
+                        println!("camera: capture recovered");
+                    }
                     frame_count += 1;
                     if frame_count == 1 || frame_count.is_multiple_of(150) || frame.is_key_frame {
                         println!(
@@ -1532,8 +1538,16 @@ async fn start_camera_pipeline(
                 }
                 Err(e) => {
                     ::metrics::counter!("mibee_camera_errors_total").increment(1);
-                    eprintln!("camera: {e}");
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    let step = error_backoff.on_error();
+                    ::metrics::gauge!("mibee_camera_consecutive_failures")
+                        .set(f64::from(step.consecutive));
+                    if step.log {
+                        eprintln!(
+                            "camera: {e} (consecutive failures: {}, retrying in {:?})",
+                            step.consecutive, step.delay
+                        );
+                    }
+                    tokio::time::sleep(step.delay).await;
                 }
             }
         }

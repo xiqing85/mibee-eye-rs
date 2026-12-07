@@ -4,6 +4,20 @@ Notable changes to MiBee Eye (Rust implementation) are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Camera capture retries back off and stop flooding the journal**: a
+  stuck sensor (OV5647 I²C `-EIO`) used to retry every second forever,
+  burning a full core. The capture pump now uses exponential backoff
+  (1 s → 30 s, reset on the first good frame), logs only at 1/2/4/8/…
+  consecutive failures, and exports
+  `mibee_camera_consecutive_failures` on `/metrics`.
+- **Dependency security**: `rust-s3` 0.37 → 0.39 (drops the vulnerable
+  `quick-xml` 0.38), plus updated `rustls`, `rustls-webpki`, `serde_json`,
+  `url`, `crypto-bigint`, `ctutils` and `tokio`. `cargo audit` now reports
+  no vulnerabilities (unmaintained-crate warnings remain). New
+  `make audit` target.
+
 ### Added
 
 - **Thermal GB channel** (dual-spectrum "plan A", gb28181-rs 0.14.1): new
