@@ -9,13 +9,16 @@ REMOTE_DIR ?= ~/mibee-eye
 # For glibc targets use: aarch64-unknown-linux-gnu
 TARGET := aarch64-unknown-linux-gnu
 
-.PHONY: build test clippy fmt cross-build cross-build-musl cross-build-cross cross-build-zig cross-build-native deploy deploy-cross clean run
+.PHONY: build test clippy fmt cross-build cross-build-musl cross-build-cross cross-build-zig cross-build-native deploy deploy-cross clean run audit
 
 build:
 	cargo build --release
 
 test:
 	cargo test
+
+audit:
+	cargo audit
 
 clippy:
 	cargo clippy -- -D warnings

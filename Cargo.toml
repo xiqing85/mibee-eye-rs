@@ -67,7 +67,7 @@ openh264 = { version = "0.9.8", optional = true }
 # Remote storage backends — optional, pure-Rust TLS (rustls) so the musl
 # static cross-build stays C-toolchain-free (no openssl-sys).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
-rust-s3 = { version = "0.37", default-features = false, features = ["tokio-rustls-tls", "fail-on-err"], optional = true }
+rust-s3 = { version = "0.39", default-features = false, features = ["tokio-rustls-tls", "fail-on-err"], optional = true }
 # Test-only helpers for the storage backends (mock HTTP + env isolation).
 # Optional regular deps gated by the storage features: dev-dependencies
 # cannot be feature-gated, and an unconditional dev-dep would tax every

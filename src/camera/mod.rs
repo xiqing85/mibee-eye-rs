@@ -1,6 +1,7 @@
 pub mod downscale;
 pub mod encoder_probe;
 pub mod params;
+pub mod retry;
 #[cfg(feature = "software-encoder")]
 pub mod software;
 pub mod source;
