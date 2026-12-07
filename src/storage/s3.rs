@@ -5,7 +5,10 @@ use s3::region::Region;
 use std::time::{Duration, SystemTime};
 use tokio::time::sleep;
 
-use super::{Segment, StorageBackend, StorageError, StoredSegment, StoredSegmentInfo};
+use super::{
+    retention_from_env, timestamp_from_key, Segment, StorageBackend, StorageError, StoredSegment,
+    StoredSegmentInfo,
+};
 
 /// Maximum retry attempts for S3 operations.
 const MAX_RETRIES: u32 = 3;
@@ -26,6 +29,8 @@ const BASE_RETRY_MS: u64 = 500;
 /// | `S3_SECRET_KEY` | Yes | Secret access key |
 pub struct S3Storage {
     bucket: Box<Bucket>,
+    /// Remote retention used by `cleanup_expired` (`S3_RETENTION_DAYS`).
+    retention: Duration,
 }
 
 // Debug exposes the bucket name only — never the credentials.
@@ -78,7 +83,10 @@ impl S3Storage {
         // effective request count equal to the documented contract.
         s3::set_retries(0);
 
-        Ok(Self { bucket })
+        Ok(Self {
+            bucket,
+            retention: retention_from_env("S3_RETENTION_DAYS"),
+        })
     }
 
     /// Build an object key from a segment's metadata.
@@ -127,25 +135,53 @@ impl StorageBackend for S3Storage {
     }
 
     async fn list(&self) -> Result<Vec<StoredSegmentInfo>, StorageError> {
-        Err(StorageError::Config(
-            "S3 list not implemented (requires ListObjectsV2)".into(),
-        ))
+        let pages =
+            self.bucket.list(String::new(), None).await.map_err(|e| {
+                StorageError::Io(std::io::Error::other(format!("S3 list failed: {e}")))
+            })?;
+        let mut out = Vec::new();
+        for page in pages {
+            for obj in page.contents {
+                out.push(StoredSegmentInfo {
+                    path: format!("s3://{}/{}", self.bucket.name(), obj.key),
+                    timestamp: timestamp_from_key(&obj.key).unwrap_or(SystemTime::UNIX_EPOCH),
+                    size_bytes: obj.size,
+                    id: obj.key,
+                });
+            }
+        }
+        Ok(out)
     }
 
-    async fn delete(&self, _id: &str) -> Result<(), StorageError> {
-        Err(StorageError::Config(
-            "S3 delete not implemented (requires DeleteObject)".into(),
-        ))
+    async fn delete(&self, id: &str) -> Result<(), StorageError> {
+        self.bucket
+            .delete_object(id)
+            .await
+            .map(|_| ())
+            .map_err(|e| StorageError::Io(std::io::Error::other(format!("S3 delete failed: {e}"))))
     }
 
     async fn cleanup_expired(&self) -> Result<u64, StorageError> {
-        Err(StorageError::Config("S3 cleanup not implemented".into()))
+        let cutoff = SystemTime::now()
+            .checked_sub(self.retention)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        let mut removed = 0u64;
+        for info in self.list().await? {
+            // Objects not created by this backend (no timestamp prefix) are
+            // never deleted.
+            if timestamp_from_key(&info.id).is_some_and(|ts| ts < cutoff) {
+                self.delete(&info.id).await?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, SystemTime};
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -175,7 +211,10 @@ mod tests {
         let bucket = Bucket::new(bucket_name, region, creds)
             .unwrap()
             .with_path_style();
-        S3Storage { bucket }
+        S3Storage {
+            bucket,
+            retention: Duration::from_secs(7 * 24 * 3600),
+        }
     }
 
     #[tokio::test]
@@ -293,5 +332,121 @@ mod tests {
 
         assert!(saved.id.ends_with(".m4v"));
         assert_eq!(saved.size_bytes, 13);
+    }
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::*;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn store(endpoint: &str) -> S3Storage {
+        let region = Region::Custom {
+            region: "us-east-1".into(),
+            endpoint: endpoint.into(),
+        };
+        s3::set_retries(0);
+        let creds = Credentials::new(Some("minio"), Some("minio123"), None, None, None).unwrap();
+        let bucket = Bucket::new("test-bucket", region, creds)
+            .unwrap()
+            .with_path_style();
+        S3Storage {
+            bucket,
+            retention: Duration::from_secs(7 * 24 * 3600),
+        }
+    }
+
+    fn list_xml(objects: &[(&str, u64)]) -> String {
+        let mut s = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+             <ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">\
+             <Name>test-bucket</Name><Prefix></Prefix><MaxKeys>1000</MaxKeys>\
+             <IsTruncated>false</IsTruncated>",
+        );
+        for (key, size) in objects {
+            s.push_str(&format!(
+                "<Contents><Key>{key}</Key>\
+                 <LastModified>2026-12-01T00:00:00.000Z</LastModified>\
+                 <ETag>\"e\"</ETag><Size>{size}</Size>\
+                 <StorageClass>STANDARD</StorageClass></Contents>"
+            ));
+        }
+        s.push_str("</ListBucketResult>");
+        s
+    }
+
+    fn key_at(millis: u128, seq: u64) -> String {
+        format!("{millis}_{seq:05}.m4v")
+    }
+
+    fn now_millis() -> u128 {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    }
+
+    #[tokio::test]
+    async fn list_maps_objects_and_parses_timestamps() {
+        let mock = MockServer::start().await;
+        let old = key_at(1_000_000, 0);
+        let new = key_at(now_millis(), 1);
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(list_xml(&[(&old, 15), (&new, 42)])),
+            )
+            .mount(&mock)
+            .await;
+
+        let infos = store(&mock.uri()).list().await.unwrap();
+        assert_eq!(infos.len(), 2);
+        let old_info = infos.iter().find(|i| i.id == old).unwrap();
+        assert_eq!(old_info.size_bytes, 15);
+        assert_eq!(
+            old_info.timestamp,
+            SystemTime::UNIX_EPOCH + Duration::from_millis(1_000_000)
+        );
+        assert!(old_info.path.starts_with("s3://test-bucket/"));
+    }
+
+    #[tokio::test]
+    async fn delete_issues_a_delete_object() {
+        let mock = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/test-bucket/1000000_00000.m4v"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        store(&mock.uri())
+            .delete("1000000_00000.m4v")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cleanup_deletes_only_old_objects_it_created() {
+        let mock = MockServer::start().await;
+        let old = key_at(1_000_000, 0);
+        let new = key_at(now_millis(), 1);
+        Mock::given(method("GET"))
+            .and(path("/test-bucket/"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(list_xml(&[
+                (&old, 15),
+                (&new, 42),
+                ("foreign-notes.txt", 3),
+            ])))
+            .mount(&mock)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path(format!("/test-bucket/{old}")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&mock)
+            .await;
+
+        let removed = store(&mock.uri()).cleanup_expired().await.unwrap();
+        assert_eq!(removed, 1);
     }
 }
