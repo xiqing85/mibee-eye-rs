@@ -50,7 +50,7 @@ SPEC v1 Web UI/API、对接同样的 NVR —— 按部署画像选择：
 | **OSD 水印** | ✅ | 自定义文字 + 实时时钟，烧录进所有输出（RTSP/RTMP/录像/GB28181） |
 | **快照** | ✅ | HTTP GET 抓取 JPEG |
 | **图像调节** | ✅ | 亮度、对比度、饱和度、锐度 |
-| **移动侦测** | 🚧 | 帧差检测器已实现（`src/motion/`），尚未接入 Web API |
+| **移动侦测** | ✅ | `[motion]` 以 5 fps 采样共享 YUV 帧，发出 `alarm` SSE 事件（`source: "motion"`，含 bbox 与 score） |
 | **多摄像头** | 🚧 | 规划中 —— 见 [docs/features/multi-camera.md](docs/features/multi-camera.md) |
 | **WebRTC** | 🚧 | 规划中 —— 见 [docs/features/webrtc.md](docs/features/webrtc.md) |
 | **H.265/HEVC** | 🚧 | 规划中 —— 见 [docs/features/h265.md](docs/features/h265.md) |
@@ -241,7 +241,7 @@ cp config.example.toml config.toml
 | `[storage.local]` | `path` / `retention_days` | — | 录像目录与保留期 |
 | `[watermark]` | `enabled` / `text` | `false` / — | OSD 水印：文字 + 实时钟、位置、字号、字体路径 |
 | `[features.ai]` | `enabled` | `false` | NanoDet 检测：模型、置信度、间隔、内存/核心护栏 |
-| `[motion]` | `enabled` | `false` | 移动侦测（尚未接入 Web API） |
+| `[motion]` | `enabled` | `false` | 移动侦测（事件经 `alarm` SSE 上报） |
 
 `MIBEE_EYE_` 前缀的环境变量可覆盖任意文件配置：
 

@@ -54,7 +54,7 @@ recording with GB28181 playback · imaging controls · snapshot.
 | **OSD Watermark** | ✅ | Custom text + real-time clock burned into every output (RTSP/RTMP/recordings/GB28181) |
 | **Snapshot** | ✅ | JPEG capture via HTTP GET |
 | **Image Controls** | ✅ | Brightness, contrast, saturation, sharpness |
-| **Motion Detection** | 🚧 | Frame-delta detector implemented (`src/motion/`) but not yet wired into the web API |
+| **Motion Detection** | ✅ | `[motion]` samples the shared YUV frame at 5 fps and publishes an `alarm` SSE event (`source: "motion"`, bbox + score) |
 | **Multi-Camera** | 🚧 | Reserved — see [docs/features/multi-camera.md](docs/features/multi-camera.md) |
 | **WebRTC** | 🚧 | Reserved — see [docs/features/webrtc.md](docs/features/webrtc.md) |
 | **H.265/HEVC** | 🚧 | Reserved — see [docs/features/h265.md](docs/features/h265.md) |

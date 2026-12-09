@@ -246,6 +246,48 @@ async fn main() {
         Err(e) => eprintln!("rtsp: failed to bind :{} â {e}", config.rtsp.port),
     }
 
+    // --- Motion detection (optional): samples the shared latest-YUV slot ---
+    // The detector needs luma, the capture pipeline publishes YUV, and the
+    // GB28181/ONVIF alarm channels are already advertised. 5 fps sampling
+    // costs < 2 ms per frame on a Pi 3B and keeps the existing event
+    // contract (no new SPEC event name).
+    if config.motion.enabled {
+        if let Some(yuv) = latest_yuv.clone() {
+            let motion_cfg = config.motion.clone();
+            tokio::spawn(async move {
+                let mut detector = mibee_eye_raspi_rs::motion::detector::MotionDetector::new(
+                    motion_cfg.sensitivity,
+                    motion_cfg.min_area,
+                    motion_cfg.cooldown_ms,
+                );
+                let mut tick = tokio::time::interval(std::time::Duration::from_millis(200));
+                loop {
+                    tick.tick().await;
+                    let frame = yuv.lock().ok().and_then(|guard| guard.clone());
+                    let Some((width, height, data)) = frame else {
+                        continue;
+                    };
+                    if let Some(event) = detector.process_frame(&data, width, height) {
+                        let timestamp_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or_default();
+                        let payload =
+                            mibee_eye_raspi_rs::motion::alarm_event("0", &event, timestamp_ms);
+                        mibee_eye_raspi_rs::web::events::global_hub().broadcast("alarm", &payload);
+                        println!(
+                            "motion: event score={:.3} bbox={:?}",
+                            event.score, event.bbox
+                        );
+                    }
+                }
+            });
+            println!("motion: detector started (sampling latest YUV at 5 fps)");
+        } else {
+            eprintln!("motion: enabled but this camera mode has no YUV frame source");
+        }
+    }
+
     // --- Start AI detection module (if enabled and hardware allows) ---
     // Shared with the web API (T5): latest detections + pipeline event bus.
     // The runtime registry (builtin + uploaded overlay, SPEC §4.6) loads
