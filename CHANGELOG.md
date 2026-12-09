@@ -4,6 +4,14 @@ Notable changes to MiBee Eye (Rust implementation) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Motion detection is wired**: with `[motion] enabled`, the service samples the
+  shared YUV frame at 5 fps, runs the existing frame-delta detector
+  (sensitivity / min_area / cooldown from config) and publishes an `alarm` SSE
+  event with `source: "motion"`, bbox and score. No new event name or SPEC
+  change; camera modes without a YUV source log one honest warning.
+
 ### Fixed
 
 - **Remote storage backends are complete**: S3 (`ListObjectsV2` /
